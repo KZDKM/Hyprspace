@@ -168,6 +168,16 @@ end, { description = "Toggle Hyprspace overview" })
 hl.bind("SUPER + SHIFT + TAB", function()
     hl.plugin.overview.toggle("all")
 end, { description = "Toggle Hyprspace overview on all monitors" })
+
+-- Toggle overview on all monitors with a gesture
+hl.gesture({
+  fingers = 3,
+  direction = "vertical",
+  action = function()
+    hl.plugin.overview.toggle("all")
+  end,
+  { description = "Toggle Hyprspace overview on all monitors" }
+})
 ```
 
 ### Styling
