@@ -81,3 +81,6 @@ public:
     bool endSwipe(IPointer::SSwipeEndEvent);
 
 };
+
+// defined in main.cpp
+std::shared_ptr<CHyprspaceWidget> getWidgetForMonitor(PHLMONITORREF pMonitor);
