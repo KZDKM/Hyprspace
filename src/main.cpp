@@ -406,6 +406,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE inHandle) {
     HyprlandAPI::addConfigValueV2(pHandle, config.drawActiveWorkspace);
     HyprlandAPI::addConfigValueV2(pHandle, config.hideRealLayers);
     HyprlandAPI::addConfigValueV2(pHandle, config.affectStrut);
+    HyprlandAPI::addConfigValueV2(pHandle, config.revealTiles);
 
     HyprlandAPI::addConfigValueV2(pHandle, config.overrideGaps);
     HyprlandAPI::addConfigValueV2(pHandle, config.gapsIn);

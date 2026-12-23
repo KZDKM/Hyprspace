@@ -201,6 +201,7 @@ end, { description = "Toggle Hyprspace overview on all monitors" })
 ### Animation
 - The panel uses the `windows` curve for a slide-in animation
 - Use `plugin:overview:overrideAnimSpeed` to override the animation speed
+- `plugin:overview:revealTiles` the panel uncovers and covers the workspace tiles as it slides in and out (also during a swipe) instead of carrying them along, so their scaled-down thumbnails don't shimmer during the animation (default: 0). Workspace borders appear once a tile is fully uncovered. With `affectStrut = 1` the active workspace is still re-laid out during the animation, so its thumbnail still moves; use `affectStrut = 0` for a fully still reveal.
 
 ### Behaviors
 - `plugin:overview:autoDrag` mouse click always drags window when overview is open
