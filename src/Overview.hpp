@@ -49,6 +49,9 @@ class CHyprspaceWidget {
 
     PHLANIMVAR<float> workspaceScrollOffset;
 
+    // touchpad scroll not yet turned into a desktop switch
+    double scrollAccum = 0.;
+
 public:
 
     // for slide-in animation and swiping
@@ -72,7 +75,7 @@ public:
     void updateLayout();
 
     bool buttonEvent(bool, Vector2D coords);
-    bool axisEvent(double, wl_pointer_axis axis, Vector2D coords);
+    bool axisEvent(double, wl_pointer_axis axis, wl_pointer_axis_source source, Vector2D coords);
 
     bool isSwiping();
 

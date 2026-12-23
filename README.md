@@ -213,6 +213,7 @@ end, { description = "Toggle Hyprspace overview on all monitors" })
 - `plugin:overview:showSpecialWorkspace` defaults to false
 - `plugin:overview:disableGestures`
 - `plugin:overview:reverseSwipe` reverses the direction of swipe gesture, for macOS peeps?
+- `plugin:overview:touchpadScrollStep` how far a vertical touchpad (or other continuous) scroll outside the panel goes to switch one workspace, in raw scroll units before Hyprland's scroll factors (default: 60). Set to 0 to switch on every scroll event, as a mouse wheel does.
 - `plugin:overview:exitKey` key used to exit overview mode (default: Escape). Leave empty to disable keyboard exit.
 - Touchpad gesture behavior follows Hyprland workspace swipe behavior
   - `gestures:workspace_swipe_fingers`

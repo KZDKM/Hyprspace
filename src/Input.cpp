@@ -89,7 +89,7 @@ bool CHyprspaceWidget::buttonEvent(bool pressed, Vector2D coords) {
     return Return;
 }
 
-bool CHyprspaceWidget::axisEvent(double delta, wl_pointer_axis axis, Vector2D coords) {
+bool CHyprspaceWidget::axisEvent(double delta, wl_pointer_axis axis, wl_pointer_axis_source source, Vector2D coords) {
 
     const auto owner = getOwner();
     CBox widgetBox = {owner->m_position.x, owner->m_position.y - curYOffset->value(), owner->m_transformedSize.x, (config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale};
@@ -103,6 +103,21 @@ bool CHyprspaceWidget::axisEvent(double delta, wl_pointer_axis axis, Vector2D co
     }
     // otherwise, scroll to switch active workspace (vertical scroll only)
     else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        // A touchpad sends a stream of small deltas, a wheel one per notch: one workspace per stretch of the stream.
+        const double step = config.touchpadScrollStep->value();
+        if (step > 0 && (source == WL_POINTER_AXIS_SOURCE_FINGER || source == WL_POINTER_AXIS_SOURCE_CONTINUOUS)) {
+            // a new stretch starts when the fingers lift (a 0 delta) or the direction turns
+            if (delta == 0 || std::signbit(delta) != std::signbit(scrollAccum))
+                scrollAccum = 0.;
+            scrollAccum += delta;
+            if (std::abs(scrollAccum) < step)
+                return false;
+            delta = scrollAccum;
+            scrollAccum = 0.;
+        }
+        // a 0 delta is a touchpad's finger-lift stop, not a scroll
+        if (delta == 0)
+            return false;
         if (auto next = relativeNumberedWorkspace(getOwner(), delta < 0 ? -1 : 1))
             getOwner()->changeWorkspace(next);
     }

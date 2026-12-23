@@ -34,6 +34,8 @@ void CHyprspaceWidget::show() {
     auto owner = getOwner();
     if (!owner) return;
 
+    scrollAccum = 0.;
+
     if (prevFullscreen.empty()) {
         // unfullscreen all windows
         for (auto& w_ws : State::workspaceState()->workspaces()) {

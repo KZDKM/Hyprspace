@@ -168,7 +168,7 @@ void onMouseAxis(const IPointer::SAxisEvent& event, SCallbackInfo& info) {
         const auto widget = getWidgetForMonitor(pMonitor);
         if (widget) {
             if (widget->isActive()) {
-                info.cancelled = !widget->axisEvent(event.delta, event.axis, g_pInputManager->getMouseCoordsInternal());
+                info.cancelled = !widget->axisEvent(event.delta, event.axis, event.source, g_pInputManager->getMouseCoordsInternal());
             }
         }
     }
@@ -422,6 +422,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE inHandle) {
 
     HyprlandAPI::addConfigValueV2(pHandle, config.disableGestures);
     HyprlandAPI::addConfigValueV2(pHandle, config.reverseSwipe);
+    HyprlandAPI::addConfigValueV2(pHandle, config.touchpadScrollStep);
 
     HyprlandAPI::addConfigValueV2(pHandle, config.disableBlur);
     HyprlandAPI::addConfigValueV2(pHandle, config.overrideAnimSpeed);
