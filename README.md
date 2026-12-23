@@ -152,6 +152,7 @@ The following Lua functions are available:
 *   `hl.plugin.overview.toggle(arg)`: Toggles the overview on the current monitor.
 *   `hl.plugin.overview.open(arg)`: Opens the overview on the current monitor.
 *   `hl.plugin.overview.close(arg)`: Closes the overview on the current monitor.
+*   `hl.plugin.overview.is_open()`: A query, not a dispatcher: takes no argument and returns `true` when the overview is open on the current monitor (the one under the cursor, as for the functions above).
 
 #### 3. Examples
 
