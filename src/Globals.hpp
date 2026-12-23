@@ -129,6 +129,7 @@ struct SConfig {
 
     SP<Config::Values::CIntValue> disableGestures;
     SP<Config::Values::CIntValue> reverseSwipe;
+    SP<Config::Values::CIntValue> touchpadScrollStep;
 
     SP<Config::Values::CIntValue> disableBlur;
     SP<Config::Values::CFloatValue> overrideAnimSpeed;
@@ -174,6 +175,7 @@ inline SConfig config = {
 
     .disableGestures = makeShared<Config::Values::CIntValue>("plugin:overview:disableGestures", "description", 1),
     .reverseSwipe = makeShared<Config::Values::CIntValue>("plugin:overview:reverseSwipe", "description", 0),
+    .touchpadScrollStep = makeShared<Config::Values::CIntValue>("plugin:overview:touchpadScrollStep", "description", 60),
 
     .disableBlur = makeShared<Config::Values::CIntValue>("plugin:overview:disableBlur", "description", 0),
     .overrideAnimSpeed = makeShared<Config::Values::CFloatValue>("plugin:overview:overrideAnimSpeed", "description", 0.0),
