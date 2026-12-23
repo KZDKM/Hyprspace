@@ -282,27 +282,46 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
     double workspaceBoxH = owner->m_transformedSize.y * monitorSizeScaleFactor;
     double workspaceGroupWidth = workspaceBoxW * wsCount + (config.workspaceMargin->value() * owner->m_scale) * (wsCount - 1);
     double curWorkspaceRectOffsetX = config.centerAligned->value() ? workspaceScrollOffset->value() + (widgetBox.w / 2.) - (workspaceGroupWidth / 2.) : workspaceScrollOffset->value() + config.workspaceMargin->value();
-    double curWorkspaceRectOffsetY = !config.onBottom->value() ? (((config.reservedArea->value() + config.workspaceMargin->value()) * owner->m_scale) - curYOffset->value()) : (owner->m_transformedSize.y - ((config.reservedArea->value() + config.workspaceMargin->value()) * owner->m_scale) - workspaceBoxH + curYOffset->value());
+    // revealTiles: the tiles don't move with the panel while it slides in or out, it uncovers them. Thumbnails this far
+    // scaled down shimmer when they move, as each frame samples other pixels of the windows.
+    const bool revealTiles = config.revealTiles->value();
+    const double tileSlide = revealTiles ? 0. : curYOffset->value();
+    double curWorkspaceRectOffsetY = !config.onBottom->value() ? (((config.reservedArea->value() + config.workspaceMargin->value()) * owner->m_scale) - tileSlide) : (owner->m_transformedSize.y - ((config.reservedArea->value() + config.workspaceMargin->value()) * owner->m_scale) - workspaceBoxH + tileSlide);
     double workspaceOverflowSize = std::max<double>(((workspaceGroupWidth - widgetBox.w) / 2) + (config.workspaceMargin->value() * owner->m_scale), 0);
 
     *workspaceScrollOffset = std::clamp<double>(workspaceScrollOffset->goal(), -workspaceOverflowSize, workspaceOverflowSize);
 
     if (!(workspaceBoxW > 0 && workspaceBoxH > 0)) return;
+
+    // Only the panel's moving edge clips: an overshooting animation curve pushes the panel past its rest position, and
+    // that must not cut the far side of the tiles, which with revealTiles stay at their rest position.
+    const CBox panelClip = (config.onBottom->value() ? CBox{widgetBox.x, widgetBox.y, widgetBox.w, monitorClip.h - widgetBox.y} : CBox{widgetBox.x, 0, widgetBox.w, widgetBox.y + widgetBox.h})
+                               .intersection(monitorClip);
     for (const auto& tile : workspaces) {
         const auto ws = tile.special ? findDefaultSpecialWorkspace() : findNumberedWorkspace(tile.numbered);
         const bool activeTile = tile.special ? (ws && ws == owner->m_activeSpecialWorkspace) : (ws == owner->m_activeWorkspace);
         CBox curWorkspaceBox = {curWorkspaceRectOffsetX, curWorkspaceRectOffsetY, workspaceBoxW, workspaceBoxH};
+        // the part of the tile that is on the panel. Rects are drawn as this box itself: a rect's clipBox is in pixels
+        // while Hyprland intersects it with the rect's logical box for occlusion. The window and layer stubs clip to it,
+        // and as an empty clip box means no clipping, a tile still fully covered isn't drawn.
+        const CBox tileClip = curWorkspaceBox.copy().intersection(panelClip);
+        if (tileClip.width < 1 || tileClip.height < 1) {
+            curWorkspaceRectOffsetX += workspaceBoxW + config.workspaceMargin->value() * owner->m_scale;
+            continue;
+        }
+        // borders can't be clipped: when revealing, drawn once the tile is all uncovered
+        const bool uncovered = !revealTiles || tileClip.height >= curWorkspaceBox.height - 0.5;
 
         // workspace background rect (NOT background layer) and border
         if (activeTile) {
-            if (config.workspaceBorderSize->value() >= 1 && CHyprColor(config.workspaceActiveBorder->value()).a > 0) {
+            if (uncovered && config.workspaceBorderSize->value() >= 1 && CHyprColor(config.workspaceActiveBorder->value()).a > 0) {
                 renderBorder(curWorkspaceBox, Config::CGradientValueData(config.workspaceActiveBorder->value()), config.workspaceBorderSize->value());
             }
             if (!config.disableBlur->value()) {
-                renderRectWithBlur(curWorkspaceBox, config.workspaceActiveBackground->value()); // cant really round it until I find a proper way to clip windows to a rounded rect
+                renderRectWithBlur(tileClip, config.workspaceActiveBackground->value()); // cant really round it until I find a proper way to clip windows to a rounded rect
             }
             else {
-                renderRect(curWorkspaceBox, config.workspaceActiveBackground->value());
+                renderRect(tileClip, config.workspaceActiveBackground->value());
             }
             if (!config.drawActiveWorkspace->value()) {
                 curWorkspaceRectOffsetX += workspaceBoxW + (config.workspaceMargin->value() * owner->m_scale);
@@ -310,14 +329,14 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
             }
         }
         else {
-            if (config.workspaceBorderSize->value() >= 1 && CHyprColor(config.workspaceInactiveBorder->value()).a > 0) {
+            if (uncovered && config.workspaceBorderSize->value() >= 1 && CHyprColor(config.workspaceInactiveBorder->value()).a > 0) {
                 renderBorder(curWorkspaceBox, Config::CGradientValueData(config.workspaceInactiveBorder->value()), config.workspaceBorderSize->value());
             }
             if (!config.disableBlur->value()) {
-                renderRectWithBlur(curWorkspaceBox, config.workspaceInactiveBackground->value());
+                renderRectWithBlur(tileClip, config.workspaceInactiveBackground->value());
             }
             else {
-                renderRect(curWorkspaceBox, config.workspaceInactiveBackground->value());
+                renderRect(tileClip, config.workspaceInactiveBackground->value());
             }
         }
 
@@ -325,11 +344,11 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
         if (!config.hideBackgroundLayers->value()) {
             for (auto& ls : owner->m_layerSurfaceLayers[0]) {
                 CBox layerBox = {curWorkspaceBox.pos() + (ls->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - owner->m_position) * monitorSizeScaleFactor, ls->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT) * monitorSizeScaleFactor};
-                renderLayerStub(ls.lock(), owner, layerBox, curWorkspaceBox, time);
+                renderLayerStub(ls.lock(), owner, layerBox, tileClip, time);
             }
             for (auto& ls : owner->m_layerSurfaceLayers[1]) {
                 CBox layerBox = {curWorkspaceBox.pos() + (ls->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - owner->m_position) * monitorSizeScaleFactor, ls->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT) * monitorSizeScaleFactor};
-                renderLayerStub(ls.lock(), owner, layerBox, curWorkspaceBox, time);
+                renderLayerStub(ls.lock(), owner, layerBox, tileClip, time);
             }
         }
 
@@ -339,11 +358,11 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
             if (config.onBottom->value()) miniPanelBox = {curWorkspaceRectOffsetX, curWorkspaceRectOffsetY + workspaceBoxH - widgetBox.h * monitorSizeScaleFactor, widgetBox.w * monitorSizeScaleFactor, widgetBox.h * monitorSizeScaleFactor};
 
             if (!config.disableBlur->value()) {
-                renderRectWithBlur(miniPanelBox, CHyprColor(0, 0, 0, 0));
+                renderRectWithBlur(miniPanelBox.copy().intersection(tileClip), CHyprColor(0, 0, 0, 0));
             }
             else {
                 // what
-                renderRect(miniPanelBox, CHyprColor(0, 0, 0, 0));
+                renderRect(miniPanelBox.copy().intersection(tileClip), CHyprColor(0, 0, 0, 0));
             }
 
         }
@@ -360,7 +379,7 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
                     if (!(wW > 0 && wH > 0)) continue;
                     CBox curWindowBox = {wX, wY, wW, wH};
                     //g_pHyprOpenGL->renderRectWithBlur(&curWindowBox, CHyprColor(0, 0, 0, 0));
-                    renderWindowStub(w, owner, owner->m_activeWorkspace, curWindowBox, curWorkspaceBox, time);
+                    renderWindowStub(w, owner, owner->m_activeWorkspace, curWindowBox, tileClip, time);
                 }
             }
             // draw floating windows
@@ -374,7 +393,7 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
                     if (!(wW > 0 && wH > 0)) continue;
                     CBox curWindowBox = {wX, wY, wW, wH};
                     //g_pHyprOpenGL->renderRectWithBlur(&curWindowBox, CHyprColor(0, 0, 0, 0));
-                    renderWindowStub(w, owner, owner->m_activeWorkspace, curWindowBox, curWorkspaceBox, time);
+                    renderWindowStub(w, owner, owner->m_activeWorkspace, curWindowBox, tileClip, time);
                 }
             }
             // draw last focused floating window on top
@@ -388,7 +407,7 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
                     if (!(wW > 0 && wH > 0)) continue;
                     CBox curWindowBox = {wX, wY, wW, wH};
                     //g_pHyprOpenGL->renderRectWithBlur(&curWindowBox, CHyprColor(0, 0, 0, 0));
-                    renderWindowStub(w, owner, owner->m_activeWorkspace, curWindowBox, curWorkspaceBox, time);
+                    renderWindowStub(w, owner, owner->m_activeWorkspace, curWindowBox, tileClip, time);
                 }
         }
 
@@ -397,13 +416,13 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
             if (!config.hideTopLayers->value())
                 for (auto& ls : owner->m_layerSurfaceLayers[2]) {
                     CBox layerBox = {curWorkspaceBox.pos() + (ls->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - owner->m_position) * monitorSizeScaleFactor, ls->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT) * monitorSizeScaleFactor};
-                    renderLayerStub(ls.lock(), owner, layerBox, curWorkspaceBox, time);
+                    renderLayerStub(ls.lock(), owner, layerBox, tileClip, time);
                 }
 
             if (!config.hideOverlayLayers->value())
                 for (auto& ls : owner->m_layerSurfaceLayers[3]) {
                     CBox layerBox = {curWorkspaceBox.pos() + (ls->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - owner->m_position) * monitorSizeScaleFactor, ls->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT) * monitorSizeScaleFactor};
-                    renderLayerStub(ls.lock(), owner, layerBox, curWorkspaceBox, time);
+                    renderLayerStub(ls.lock(), owner, layerBox, tileClip, time);
                 }
         }
 
@@ -414,11 +433,13 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
         // Since the monitor position is already given in scaled coordinates,
         // we only have to scale all relative coordinates, then add them to the
         // monitor position to get a scaled absolute position.
-        curWorkspaceBox.scale(1 / owner->m_scale);
+        // Only the part on the panel takes clicks: with revealTiles, the rest is still over the desktop.
+        CBox hitBox = tileClip;
+        hitBox.scale(1 / owner->m_scale);
 
-        curWorkspaceBox.x += owner->m_position.x;
-        curWorkspaceBox.y += owner->m_position.y;
-        workspaceBoxes.emplace_back(std::make_tuple(tile, curWorkspaceBox));
+        hitBox.x += owner->m_position.x;
+        hitBox.y += owner->m_position.y;
+        workspaceBoxes.emplace_back(std::make_tuple(tile, hitBox));
 
         // set the current position to the next workspace box
         curWorkspaceRectOffsetX += workspaceBoxW + config.workspaceMargin->value() * owner->m_scale;

@@ -113,6 +113,7 @@ struct SConfig {
     SP<Config::Values::CIntValue> drawActiveWorkspace;
     SP<Config::Values::CIntValue> hideRealLayers;
     SP<Config::Values::CIntValue> affectStrut;
+    SP<Config::Values::CIntValue> revealTiles;
 
     SP<Config::Values::CIntValue> overrideGaps;
     SP<Config::Values::CIntValue> gapsIn;
@@ -158,6 +159,7 @@ inline SConfig config = {
     .drawActiveWorkspace = makeShared<Config::Values::CIntValue>("plugin:overview:drawActiveWorkspace", "description", 1),
     .hideRealLayers = makeShared<Config::Values::CIntValue>("plugin:overview:hideRealLayers", "description", 1),
     .affectStrut = makeShared<Config::Values::CIntValue>("plugin:overview:affectStrut", "description", 1),
+    .revealTiles = makeShared<Config::Values::CIntValue>("plugin:overview:revealTiles", "description", 0),
 
     .overrideGaps = makeShared<Config::Values::CIntValue>("plugin:overview:overrideGaps", "description", 1),
     .gapsIn = makeShared<Config::Values::CIntValue>("plugin:overview:gapsIn", "description", 20),
