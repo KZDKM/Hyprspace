@@ -66,6 +66,7 @@ void CHyprspaceWidget::show() {
     }
 
     active = true;
+    pendingScrollWorkspace.reset();
 
     // panel offset should be handled by swipe event when swiping
     if (!swiping) {
@@ -113,6 +114,7 @@ void CHyprspaceWidget::hide() {
     prevFullscreen.clear();
 
     active = false;
+    pendingScrollWorkspace.reset();
 
     // panel offset should be handled by swipe event when swiping
     if (!swiping) {

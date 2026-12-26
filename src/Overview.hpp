@@ -47,6 +47,8 @@ class CHyprspaceWidget {
     // on second thought, this seems redundant as we could just write to curYOffset while swiping
     double curSwipeOffset = 10.;
 
+    std::optional<int> pendingScrollWorkspace;
+
     PHLANIMVAR<float> workspaceScrollOffset;
 
 public:

@@ -55,18 +55,22 @@ void renderWindowStub(PHLWINDOW pWindow, PHLMONITOR pMonitor, PHLWORKSPACE pWork
     if (!pWindow || !pMonitor || !pWorkspaceOverride) return;
     if (!pWindow->mapped() || !pWindow->wlSurface() || !pWindow->wlSurface()->resource()) return;
 
-    Render::SRenderModifData renderModif;
+    // Use the window's own monitor for render context where possible; fall back to overview owner.
+    auto winWs = pWindow->m_workspace;
+    auto winMon = (winWs && winWs->m_monitor) ? winWs->m_monitor.lock() : pMonitor;
+    if (!winMon) winMon = pMonitor;
 
     const auto oRealPosition = pWindow->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
     const auto oSize = pWindow->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
     const float    logicalW = std::max((float)oSize.x, 5.F);
-    const float    scaleMod = rectOverride.w / std::max(logicalW * pMonitor->m_scale, 5.F);
+    const float    scaleMod = rectOverride.w / std::max(logicalW * winMon->m_scale, 5.F);
     if (!(scaleMod > 0.F) || !(rectOverride.w > 0 && rectOverride.h > 0)) return;
 
     const Vector2D logicalTL = oRealPosition + pWindow->presentation().floatingOffset();
-    const Vector2D scaledTL  = (logicalTL - pMonitor->m_position) * pMonitor->m_scale;
+    const Vector2D scaledTL  = (logicalTL - winMon->m_position) * winMon->m_scale;
     const Vector2D translate = rectOverride.pos() / scaleMod - scaledTL;
 
+    Render::SRenderModifData renderModif;
     renderModif.modifs.push_back(std::make_pair(Render::SRenderModifData::eRenderModifType::RMOD_TYPE_TRANSLATE, std::any(translate)));
     renderModif.modifs.push_back(std::make_pair(Render::SRenderModifData::eRenderModifType::RMOD_TYPE_SCALE, std::any(scaleMod)));
     renderModif.enabled = true;
@@ -78,7 +82,7 @@ void renderWindowStub(PHLWINDOW pWindow, PHLMONITOR pMonitor, PHLWORKSPACE pWork
 
     g_pHyprRenderer->damageWindow(pWindow);
 
-    CSurfacePassElement::SRenderData renderdata = {pMonitor, time};
+    CSurfacePassElement::SRenderData renderdata = {winMon, time};
     renderdata.pos                  = oRealPosition + pWindow->presentation().floatingOffset();
     renderdata.w                    = std::max(oSize.x, 5.0);
     renderdata.h                    = std::max(oSize.y, 5.0);
@@ -87,7 +91,7 @@ void renderWindowStub(PHLWINDOW pWindow, PHLMONITOR pMonitor, PHLWORKSPACE pWork
     renderdata.fadeAlpha            = 1.F;
     renderdata.alpha                = 0.999F;
     renderdata.decorate             = false;
-    renderdata.rounding             = renderdata.dontRound ? 0 : pWindow->presentation().rounding() * scaleMod * pMonitor->m_scale;
+    renderdata.rounding             = renderdata.dontRound ? 0 : pWindow->presentation().rounding() * scaleMod * winMon->m_scale;
     renderdata.roundingPower        = renderdata.dontRound ? 2.0F : pWindow->presentation().roundingPower();
     renderdata.blur                 = false;
     renderdata.pWindow              = pWindow;
@@ -231,42 +235,51 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
     if (config.showSpecialWorkspace->value())
         workspaces.push_back({.special = true});
 
-    // find the lowest and highest numbered id to determine which empty workspaces to insert
-    int lowestID = INT_MAX;
-    int highestID = 1;
-    for (auto& ws : State::workspaceState()->workspaces()) {
-        if (!ws || !ws->m_monitor || ws->m_monitor->m_id != ownerID)
-            continue;
-        const auto id = ws->numberedID();
-        if (!id || *id < 1)
-            continue;
-        workspaces.push_back({.special = false, .numbered = *id});
-        if (highestID < static_cast<int>(*id)) highestID = static_cast<int>(*id);
-        if (lowestID > static_cast<int>(*id)) lowestID = static_cast<int>(*id);
-    }
-
-    // include empty workspaces that are between non-empty ones
-    if (config.showEmptyWorkspace->value()) {
-        int wsIDStart = 1;
-        int wsIDEnd = highestID;
-
-        // hyprsplit/split-monitor-workspaces compatibility
-        if (numWorkspaces > 0) {
-            wsIDStart = std::min<int>(numWorkspaces * ownerID + 1, lowestID);
-            wsIDEnd = std::max<int>(numWorkspaces * ownerID + 1, highestID); // always show the initial workspace for current monitor
+    const bool hymonadMode = hymonadModeEnabled();
+    const int forcedCount = hymonadMode ? overviewWorkspaceCount() : 0;
+    if (forcedCount > 0) {
+        for (int i = 1; i <= forcedCount; i++)
+            workspaces.push_back({.special = false, .numbered = static_cast<Workspace::WorkspaceIDContainer>(i)});
+    } else {
+        // find the lowest and highest numbered id to determine which empty workspaces to insert
+        int lowestID = INT_MAX;
+        int highestID = 1;
+        for (auto& ws : State::workspaceState()->workspaces()) {
+            if (!ws || !ws->m_monitor || ws->m_monitor->m_id != ownerID)
+                continue;
+            const auto id = ws->numberedID();
+            if (!id || *id < 1)
+                continue;
+            workspaces.push_back({.special = false, .numbered = *id});
+            if (highestID < static_cast<int>(*id)) highestID = static_cast<int>(*id);
+            if (lowestID > static_cast<int>(*id)) lowestID = static_cast<int>(*id);
         }
 
-        for (int i = wsIDStart; i <= wsIDEnd; i++) {
-            if (findNumberedWorkspace(static_cast<Workspace::WorkspaceIDContainer>(i)) == nullptr)
-                workspaces.push_back({.special = false, .numbered = static_cast<Workspace::WorkspaceIDContainer>(i)});
-        }
-    }
+        // include empty workspaces that are between non-empty ones
+        const bool showEmpty = HyprConfig::getIntegerSafe("plugin:overview:showEmptyWorkspace").value_or(config.showEmptyWorkspace->value()) != 0;
+        if (showEmpty) {
+            int wsIDStart = 1;
+            int wsIDEnd = highestID;
 
-    // add a new empty workspace at last
-    if (config.showNewWorkspace->value()) {
-        while (findNumberedWorkspace(static_cast<Workspace::WorkspaceIDContainer>(highestID)) != nullptr)
-            highestID++;
-        workspaces.push_back({.special = false, .numbered = static_cast<Workspace::WorkspaceIDContainer>(highestID)});
+            // hyprsplit/split-monitor-workspaces compatibility
+            if (numWorkspaces > 0) {
+                wsIDStart = std::min<int>(numWorkspaces * ownerID + 1, lowestID);
+                wsIDEnd = std::max<int>(numWorkspaces * ownerID + 1, highestID); // always show the initial workspace for current monitor
+            }
+
+            for (int i = wsIDStart; i <= wsIDEnd; i++) {
+                if (findNumberedWorkspace(static_cast<Workspace::WorkspaceIDContainer>(i)) == nullptr)
+                    workspaces.push_back({.special = false, .numbered = static_cast<Workspace::WorkspaceIDContainer>(i)});
+            }
+        }
+
+        // add a new empty workspace at last
+        const bool showNew = HyprConfig::getIntegerSafe("plugin:overview:showNewWorkspace").value_or(config.showNewWorkspace->value()) != 0;
+        if (showNew) {
+            while (findNumberedWorkspace(static_cast<Workspace::WorkspaceIDContainer>(highestID)) != nullptr)
+                highestID++;
+            workspaces.push_back({.special = false, .numbered = static_cast<Workspace::WorkspaceIDContainer>(highestID)});
+        }
     }
 
     std::sort(workspaces.begin(), workspaces.end(), [](const SOverviewWorkspace& a, const SOverviewWorkspace& b) {
@@ -290,7 +303,7 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
     if (!(workspaceBoxW > 0 && workspaceBoxH > 0)) return;
     for (const auto& tile : workspaces) {
         const auto ws = tile.special ? findDefaultSpecialWorkspace() : findNumberedWorkspace(tile.numbered);
-        const bool activeTile = tile.special ? (ws && ws == owner->m_activeSpecialWorkspace) : (ws == owner->m_activeWorkspace);
+        const bool activeTile = tile.special ? (ws && ws == owner->m_activeSpecialWorkspace) : (ws && owner->m_activeWorkspace && ws->id() == owner->m_activeWorkspace->id());
         CBox curWorkspaceBox = {curWorkspaceRectOffsetX, curWorkspaceRectOffsetY, workspaceBoxW, workspaceBoxH};
 
         // workspace background rect (NOT background layer) and border
@@ -334,7 +347,7 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
         }
 
         // the mini panel to cover the awkward empty space reserved by the panel
-        if (owner->m_activeWorkspace == ws && config.affectStrut->value()) {
+        if (owner->m_activeWorkspace && ws && owner->m_activeWorkspace->id() == ws->id() && config.affectStrut->value()) {
             CBox miniPanelBox = {curWorkspaceRectOffsetX, curWorkspaceRectOffsetY, widgetBox.w * monitorSizeScaleFactor, widgetBox.h * monitorSizeScaleFactor};
             if (config.onBottom->value()) miniPanelBox = {curWorkspaceRectOffsetX, curWorkspaceRectOffsetY + workspaceBoxH - widgetBox.h * monitorSizeScaleFactor, widgetBox.w * monitorSizeScaleFactor, widgetBox.h * monitorSizeScaleFactor};
 
@@ -349,12 +362,14 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
         }
 
         if (ws != nullptr) {
+            const auto wsMonitor = ws->m_monitor.lock();
+            const Vector2D monPos = wsMonitor ? wsMonitor->m_position : owner->m_position;
             // draw tiled windows
             for (auto& w : Desktop::windowState()->windows()) {
                 if (!w) continue;
-                if (w->m_workspace == ws && !w->isFloating()) {
-                    double wX = curWorkspaceRectOffsetX + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x - owner->m_position.x) * monitorSizeScaleFactor * owner->m_scale);
-                    double wY = curWorkspaceRectOffsetY + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y - owner->m_position.y) * monitorSizeScaleFactor * owner->m_scale);
+                if (w->m_workspace && ws && w->m_workspace->id() == ws->id() && !w->isFloating()) {
+                    double wX = curWorkspaceRectOffsetX + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x - monPos.x) * monitorSizeScaleFactor * owner->m_scale);
+                    double wY = curWorkspaceRectOffsetY + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y - monPos.y) * monitorSizeScaleFactor * owner->m_scale);
                     double wW = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x * monitorSizeScaleFactor * owner->m_scale;
                     double wH = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y * monitorSizeScaleFactor * owner->m_scale;
                     if (!(wW > 0 && wH > 0)) continue;
@@ -366,9 +381,9 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
             // draw floating windows
             for (auto& w : Desktop::windowState()->windows()) {
                 if (!w) continue;
-                if (w->m_workspace == ws && w->isFloating() && ws->getLastFocusedWindow() != w) {
-                    double wX = curWorkspaceRectOffsetX + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x - owner->m_position.x) * monitorSizeScaleFactor * owner->m_scale);
-                    double wY = curWorkspaceRectOffsetY + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y - owner->m_position.y) * monitorSizeScaleFactor * owner->m_scale);
+                if (w->m_workspace && ws && w->m_workspace->id() == ws->id() && w->isFloating() && ws->getLastFocusedWindow() != w) {
+                    double wX = curWorkspaceRectOffsetX + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x - monPos.x) * monitorSizeScaleFactor * owner->m_scale);
+                    double wY = curWorkspaceRectOffsetY + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y - monPos.y) * monitorSizeScaleFactor * owner->m_scale);
                     double wW = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x * monitorSizeScaleFactor * owner->m_scale;
                     double wH = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y * monitorSizeScaleFactor * owner->m_scale;
                     if (!(wW > 0 && wH > 0)) continue;
@@ -381,8 +396,8 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
             if (ws->getLastFocusedWindow())
                 if (ws->getLastFocusedWindow()->isFloating()) {
                     const auto w = ws->getLastFocusedWindow();
-                    double wX = curWorkspaceRectOffsetX + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x - owner->m_position.x) * monitorSizeScaleFactor * owner->m_scale);
-                    double wY = curWorkspaceRectOffsetY + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y - owner->m_position.y) * monitorSizeScaleFactor * owner->m_scale);
+                    double wX = curWorkspaceRectOffsetX + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x - monPos.x) * monitorSizeScaleFactor * owner->m_scale);
+                    double wY = curWorkspaceRectOffsetY + ((w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y - monPos.y) * monitorSizeScaleFactor * owner->m_scale);
                     double wW = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT).x * monitorSizeScaleFactor * owner->m_scale;
                     double wH = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT).y * monitorSizeScaleFactor * owner->m_scale;
                     if (!(wW > 0 && wH > 0)) continue;
@@ -392,7 +407,7 @@ void CHyprspaceWidget::draw(Render::CRenderContext& ctx) {
                 }
         }
 
-        if (owner->m_activeWorkspace != ws || !config.hideRealLayers->value()) {
+        if (!(owner->m_activeWorkspace && ws && owner->m_activeWorkspace->id() == ws->id()) || !config.hideRealLayers->value()) {
             // this layer is hidden for real workspace when panel is displayed
             if (!config.hideTopLayers->value())
                 for (auto& ls : owner->m_layerSurfaceLayers[2]) {
