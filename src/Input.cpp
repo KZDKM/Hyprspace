@@ -6,6 +6,9 @@
 #include "Overview.hpp"
 #include "Globals.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 bool CHyprspaceWidget::buttonEvent(bool pressed, Vector2D coords) {
     bool Return;
 
@@ -33,9 +36,12 @@ bool CHyprspaceWidget::buttonEvent(bool pressed, Vector2D coords) {
     }
 
     PHLWORKSPACE targetWorkspace = nullptr;
+    const bool sharedMode = !getOverviewWorkspaceCommand().empty() || hymonadModeEnabled();
     if (hovered) {
         if (hovered->special)
             targetWorkspace = ensureDefaultSpecialWorkspace(getOwner());
+        else if (sharedMode)
+            targetWorkspace = findNumberedWorkspace(hovered->numbered);
         else
             targetWorkspace = ensureNumberedWorkspace(hovered->numbered, getOwner());
     }
@@ -57,34 +63,57 @@ bool CHyprspaceWidget::buttonEvent(bool pressed, Vector2D coords) {
     Return = false;
 
     // release window on workspace to drop it in
-    if (targetWindow && targetWorkspace != nullptr && !pressed) {
-        Desktop::globalWindowController()->moveWindowToWorkspace(targetWindow, targetWorkspace);
-        if (targetWindow->isFloating()) {
-            auto targetPos = getOwner()->m_position + (getOwner()->m_size / 2.) - (targetWindow->backend().reportedSize() / 2.);
-            targetWindow->move(targetPos);
+    if (targetWindow && hovered && !pressed) {
+        PHLWORKSPACE dropWorkspace = targetWorkspace;
+        if (!dropWorkspace) {
+            if (hovered->special)
+                dropWorkspace = ensureDefaultSpecialWorkspace(getOwner());
+            else {
+                const int count = overviewWorkspaceCount();
+                if (!sharedMode || count <= 0 || static_cast<int>(hovered->numbered) <= count)
+                    dropWorkspace = ensureNumberedWorkspace(hovered->numbered, getOwner());
+            }
         }
-        if (config.switchOnDrop->value()) {
-            if (auto monitor = State::monitorState()->query().id(targetWorkspace->m_monitor->m_id).run())
-                monitor->changeWorkspace(targetWorkspace);
-            if (config.exitOnSwitch->value() && active) hide();
+
+        if (dropWorkspace) {
+            Desktop::globalWindowController()->moveWindowToWorkspace(targetWindow, dropWorkspace);
+            if (targetWindow->isFloating()) {
+                auto targetPos = getOwner()->m_position + (getOwner()->m_size / 2.) - (targetWindow->backend().reportedSize() / 2.);
+                targetWindow->move(targetPos);
+            }
+            if (config.switchOnDrop->value()) {
+                if (dropWorkspace->type() != Workspace::eWorkspaceType::SPECIAL) {
+                    if (auto num = dropWorkspace->numberedID())
+                        switchWorkspaceByOverview(*num, getOwner());
+                    else if (auto monitor = State::monitorState()->query().id(dropWorkspace->m_monitor->m_id).run())
+                        monitor->changeWorkspace(dropWorkspace);
+                } else {
+                    if (auto monitor = State::monitorState()->query().id(dropWorkspace->m_monitor->m_id).run())
+                        monitor->changeWorkspace(dropWorkspace);
+                }
+                if (config.exitOnSwitch->value() && active) hide();
+            }
+            updateLayout();
         }
-        updateLayout();
     }
     // click workspace to change to workspace and exit overview
-    else if (targetWorkspace && !pressed) {
+    else if (hovered && !pressed) {
         auto owner = getOwner();
-        if (targetWorkspace->type() == Workspace::eWorkspaceType::SPECIAL) {
-            if (owner->m_activeSpecialWorkspace == targetWorkspace)
-                owner->setSpecialWorkspace(nullptr);
-            else
-                owner->setSpecialWorkspace(targetWorkspace);
+        if (hovered->special) {
+            auto special = targetWorkspace ? targetWorkspace : ensureDefaultSpecialWorkspace(owner);
+            if (special) {
+                if (owner->m_activeSpecialWorkspace == special)
+                    owner->setSpecialWorkspace(nullptr);
+                else
+                    owner->setSpecialWorkspace(special);
+            }
+        } else {
+            switchWorkspaceByOverview(hovered->numbered, owner);
         }
-        else if (auto monitor = State::monitorState()->query().id(targetWorkspace->m_monitor->m_id).run())
-            monitor->changeWorkspace(targetWorkspace);
         if (config.exitOnSwitch->value() && active) hide();
     }
     // click elsewhere to exit overview
-    else if (config.exitOnClick->value() && targetWorkspace == nullptr && active && couldExit && !pressed) hide();
+    else if (config.exitOnClick->value() && !hovered && active && couldExit && !pressed) hide();
 
     return Return;
 }
@@ -103,8 +132,43 @@ bool CHyprspaceWidget::axisEvent(double delta, wl_pointer_axis axis, Vector2D co
     }
     // otherwise, scroll to switch active workspace (vertical scroll only)
     else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-        if (auto next = relativeNumberedWorkspace(getOwner(), delta < 0 ? -1 : 1))
-            getOwner()->changeWorkspace(next);
+        const bool sharedMode = !getOverviewWorkspaceCommand().empty() || hymonadModeEnabled();
+        const int workspaceCount = overviewWorkspaceCount();
+
+        if (sharedMode) {
+            if (!owner || !owner->m_activeWorkspace)
+                return false;
+            const auto current = owner->m_activeWorkspace->numberedID();
+            if (!current)
+                return false;
+
+            int base = static_cast<int>(*current);
+            if (pendingScrollWorkspace.has_value()) {
+                // If focus already moved to the pending target, accept it as the new base.
+                if (base == *pendingScrollWorkspace)
+                    pendingScrollWorkspace.reset();
+                else
+                    base = *pendingScrollWorkspace;
+            }
+
+            int next = base + (delta < 0 ? -1 : 1);
+            if (next < 1)
+                next = 1;
+            if (workspaceCount > 0 && next > workspaceCount)
+                next = workspaceCount;
+            if (next == base)
+                return false;
+
+            pendingScrollWorkspace = next;
+            switchWorkspaceByOverview(static_cast<Workspace::WorkspaceIDContainer>(next), owner);
+        } else {
+            if (auto next = relativeNumberedWorkspace(getOwner(), delta < 0 ? -1 : 1, workspaceCount)) {
+                if (auto num = next->numberedID())
+                    switchWorkspaceByOverview(*num, getOwner());
+                else
+                    getOwner()->changeWorkspace(next);
+            }
+        }
     }
 
     return false;

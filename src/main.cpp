@@ -427,6 +427,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE inHandle) {
     HyprlandAPI::addConfigValueV2(pHandle, config.overrideAnimSpeed);
     HyprlandAPI::addConfigValueV2(pHandle, config.dragAlpha);
     HyprlandAPI::addConfigValueV2(pHandle, config.exitKey);
+    HyprlandAPI::addConfigValueV2(pHandle, config.workspaceCommand);
+    HyprlandAPI::addConfigValueV2(pHandle, config.workspaceCount);
+    HyprlandAPI::addConfigValueV2(pHandle, config.hymonadMode);
 
     g_pConfigReloadHook = Event::bus()->m_events.config.reloaded.listen([]() { reloadConfig(); });
     g_pStartHook = Event::bus()->m_events.start.listen([]() {

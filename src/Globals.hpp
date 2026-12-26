@@ -25,6 +25,12 @@
 #include <hyprland/src/state/WorkspaceState.hpp>
 #include <hyprland/src/workspace/WorkspaceUtils.hpp>
 #include <hyprland/src/render/WindowRenderPresentation.hpp>
+#include <unistd.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <string>
+#include <algorithm>
+#include <cstdint>
 
 // Hyprland v0.54+: cancellable input uses Event::SCallbackInfo (not legacy CEvent*).
 using SCallbackInfo = Event::SCallbackInfo;
@@ -78,16 +84,23 @@ inline PHLWORKSPACE ensureDefaultSpecialWorkspace(PHLMONITOR monitor) {
     return State::workspaceState()->createSpecial(Workspace::specialWorkspaceAddressFromName(""), monitor);
 }
 
+inline int clampOverviewWorkspaceCount(int count) {
+    static constexpr int MAX_OVERVIEW_WORKSPACES = 256;
+    return std::clamp(count, 0, MAX_OVERVIEW_WORKSPACES);
+}
+
 // "r+1" / "r-1": the next or previous numbered id on this monitor, created if missing.
-inline PHLWORKSPACE relativeNumberedWorkspace(PHLMONITOR monitor, int delta) {
+inline PHLWORKSPACE relativeNumberedWorkspace(PHLMONITOR monitor, int delta, int maxID = 0) {
     if (!monitor || !monitor->m_activeWorkspace)
         return nullptr;
     const auto current = monitor->m_activeWorkspace->numberedID();
     if (!current)
         return nullptr;
-    const int next = static_cast<int>(*current) + delta;
+    int next = static_cast<int>(*current) + delta;
     if (next < 1)
-        return monitor->m_activeWorkspace;
+        next = 1;
+    if (maxID > 0 && next > maxID)
+        next = maxID;
     return ensureNumberedWorkspace(static_cast<Workspace::WorkspaceIDContainer>(next), monitor);
 }
 
@@ -134,6 +147,9 @@ struct SConfig {
     SP<Config::Values::CFloatValue> overrideAnimSpeed;
     SP<Config::Values::CFloatValue> dragAlpha;
     SP<Config::Values::CStringValue> exitKey;
+    SP<Config::Values::CStringValue> workspaceCommand;
+    SP<Config::Values::CIntValue> workspaceCount;
+    SP<Config::Values::CIntValue> hymonadMode;
 };
 
 inline SConfig config = {
@@ -178,8 +194,58 @@ inline SConfig config = {
     .disableBlur = makeShared<Config::Values::CIntValue>("plugin:overview:disableBlur", "description", 0),
     .overrideAnimSpeed = makeShared<Config::Values::CFloatValue>("plugin:overview:overrideAnimSpeed", "description", 0.0),
     .dragAlpha = makeShared<Config::Values::CFloatValue>("plugin:overview:dragAlpha", "description", 0.2),
-    .exitKey = makeShared<Config::Values::CStringValue>("plugin:overview:exitKey", "description", "Escape")
+    .exitKey = makeShared<Config::Values::CStringValue>("plugin:overview:exitKey", "description", "Escape"),
+    .workspaceCommand = makeShared<Config::Values::CStringValue>("plugin:overview:workspaceCommand", "description", ""),
+    .workspaceCount = makeShared<Config::Values::CIntValue>("plugin:overview:workspaceCount", "description", 0),
+    .hymonadMode = makeShared<Config::Values::CIntValue>("plugin:overview:hymonadMode", "description", 0)
 };
+
+inline void spawnShellCommand(const std::string& cmd) {
+    if (cmd.empty())
+        return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+
+        sigset_t set;
+        sigemptyset(&set);
+        sigprocmask(SIG_SETMASK, &set, nullptr);
+
+        int devnull = open("/dev/null", O_RDWR | O_CLOEXEC);
+        if (devnull != -1) {
+            dup2(devnull, STDIN_FILENO);
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO)
+                close(devnull);
+        }
+
+        execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+}
+
+inline std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
+    if (from.empty())
+        return s;
+    size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        s.replace(pos, from.length(), to);
+        pos += to.length();
+    }
+    return s;
+}
+
+inline std::string getStringConfigSafe(const std::string& name, const std::string& fallback = "") {
+    auto reply = Config::mgr()->getConfigValue(name);
+    if (reply.dataptr && reply.type) {
+        if (*reply.type == typeid(Config::STRING)) {
+            return **reinterpret_cast<Config::STRING* const*>(reply.dataptr);
+        }
+    }
+    return fallback;
+}
+
 
 namespace HyprConfig {
     inline std::optional<Config::INTEGER> getIntegerSafe(const std::string& name) {
@@ -218,6 +284,37 @@ namespace HyprConfig {
         return getIntegerSafe("plugin:split-monitor-workspaces:count");
     }
 }
+
+inline std::string getOverviewWorkspaceCommand() {
+    return getStringConfigSafe("plugin:overview:workspaceCommand", config.workspaceCommand->value());
+}
+
+inline bool hymonadModeEnabled() {
+    return HyprConfig::getIntegerSafe("plugin:overview:hymonadMode").value_or(config.hymonadMode->value()) != 0;
+}
+
+inline int overviewWorkspaceCount() {
+    return clampOverviewWorkspaceCount(static_cast<int>(HyprConfig::getIntegerSafe("plugin:overview:workspaceCount").value_or(config.workspaceCount->value())));
+}
+
+inline bool switchWorkspaceByOverview(Workspace::WorkspaceIDContainer numbered, PHLMONITOR fallbackMonitor) {
+    const auto cmdTemplate = getOverviewWorkspaceCommand();
+    if (!cmdTemplate.empty()) {
+        auto cmd = replaceAll(cmdTemplate, "{ID}", std::to_string(static_cast<long long>(numbered)));
+        cmd = replaceAll(cmd, "{MONITOR}", fallbackMonitor ? fallbackMonitor->m_name : "");
+        cmd = replaceAll(cmd, "{MON}", fallbackMonitor ? fallbackMonitor->m_name : "");
+        spawnShellCommand(cmd);
+        return true;
+    }
+    if (!fallbackMonitor)
+        return false;
+    if (auto ws = ensureNumberedWorkspace(numbered, fallbackMonitor)) {
+        fallbackMonitor->changeWorkspace(ws);
+        return true;
+    }
+    return false;
+}
+
 
 namespace Dispatchers {
     SDispatchResult dispatchToggleOverview(std::string arg);
