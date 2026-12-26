@@ -150,6 +150,7 @@ struct SConfig {
     SP<Config::Values::CStringValue> workspaceCommand;
     SP<Config::Values::CIntValue> workspaceCount;
     SP<Config::Values::CIntValue> hymonadMode;
+    SP<Config::Values::CIntValue> panelScrollAxis;
 };
 
 inline SConfig config = {
@@ -197,7 +198,8 @@ inline SConfig config = {
     .exitKey = makeShared<Config::Values::CStringValue>("plugin:overview:exitKey", "description", "Escape"),
     .workspaceCommand = makeShared<Config::Values::CStringValue>("plugin:overview:workspaceCommand", "description", ""),
     .workspaceCount = makeShared<Config::Values::CIntValue>("plugin:overview:workspaceCount", "description", 0),
-    .hymonadMode = makeShared<Config::Values::CIntValue>("plugin:overview:hymonadMode", "description", 0)
+    .hymonadMode = makeShared<Config::Values::CIntValue>("plugin:overview:hymonadMode", "description", 0),
+    .panelScrollAxis = makeShared<Config::Values::CIntValue>("plugin:overview:panelScrollAxis", "description", 0)
 };
 
 inline void spawnShellCommand(const std::string& cmd) {

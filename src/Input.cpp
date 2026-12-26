@@ -124,11 +124,16 @@ bool CHyprspaceWidget::axisEvent(double delta, wl_pointer_axis axis, Vector2D co
     CBox widgetBox = {owner->m_position.x, owner->m_position.y - curYOffset->value(), owner->m_transformedSize.x, (config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale};
     if (config.onBottom->value()) widgetBox = {owner->m_position.x, owner->m_position.y + owner->m_transformedSize.y - ((config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale) + curYOffset->value(), owner->m_transformedSize.x, (config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale};
 
+    const int panelScrollAxis = std::clamp(static_cast<int>(HyprConfig::getIntegerSafe("plugin:overview:panelScrollAxis").value_or(config.panelScrollAxis->value())), 0, 2);
+    const bool panelWantsVertical = (panelScrollAxis == 1 || panelScrollAxis == 2);
+    const bool panelWantsHorizontal = (panelScrollAxis == 0 || panelScrollAxis == 2);
+
     // scroll through panel if cursor is on it
     if (widgetBox.containsPoint(coords * getOwner()->m_scale)) {
-        // only horizontal scroll pans the panel; ignore vertical scroll here
-        if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL)
+        if ((axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL && panelWantsHorizontal) ||
+            (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && panelWantsVertical)) {
             *workspaceScrollOffset = workspaceScrollOffset->goal() - delta * 2;
+        }
     }
     // otherwise, scroll to switch active workspace (vertical scroll only)
     else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
@@ -218,7 +223,19 @@ bool CHyprspaceWidget::updateSwipe(IPointer::SSwipeUpdateEvent e) {
             CBox widgetBox = {owner->m_position.x, owner->m_position.y - curYOffset->value(), owner->m_transformedSize.x, (config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale};
             if (config.onBottom->value()) widgetBox = {owner->m_position.x, owner->m_position.y + owner->m_transformedSize.y - ((config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale) + curYOffset->value(), owner->m_transformedSize.x, (config.panelHeight->value() + config.reservedArea->value()) * owner->m_scale};
             if (widgetBox.containsPoint(g_pInputManager->getMouseCoordsInternal() * getOwner()->m_scale)) {
-                workspaceScrollOffset->setValueAndWarp(workspaceScrollOffset->goal() + e.delta.x * 2);
+                const int panelScrollAxis = std::clamp(static_cast<int>(HyprConfig::getIntegerSafe("plugin:overview:panelScrollAxis").value_or(config.panelScrollAxis->value())), 0, 2);
+                const bool panelWantsVertical = (panelScrollAxis == 1 || panelScrollAxis == 2);
+                const bool panelWantsHorizontal = (panelScrollAxis == 0 || panelScrollAxis == 2);
+
+                double panDelta = 0;
+                if (panelWantsHorizontal && !panelWantsVertical)
+                    panDelta = e.delta.x;
+                else if (panelWantsVertical && !panelWantsHorizontal)
+                    panDelta = e.delta.y;
+                else
+                    panDelta = std::abs(e.delta.x) >= std::abs(e.delta.y) ? e.delta.x : e.delta.y;
+
+                workspaceScrollOffset->setValueAndWarp(workspaceScrollOffset->goal() + panDelta * 2);
                 return false;
             }
         }

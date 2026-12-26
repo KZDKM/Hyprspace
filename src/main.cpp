@@ -430,6 +430,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE inHandle) {
     HyprlandAPI::addConfigValueV2(pHandle, config.workspaceCommand);
     HyprlandAPI::addConfigValueV2(pHandle, config.workspaceCount);
     HyprlandAPI::addConfigValueV2(pHandle, config.hymonadMode);
+    HyprlandAPI::addConfigValueV2(pHandle, config.panelScrollAxis);
 
     g_pConfigReloadHook = Event::bus()->m_events.config.reloaded.listen([]() { reloadConfig(); });
     g_pStartHook = Event::bus()->m_events.start.listen([]() {

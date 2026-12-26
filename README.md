@@ -217,6 +217,7 @@ end, { description = "Toggle Hyprspace overview on all monitors" })
 - `plugin:overview:workspaceCommand` custom shell command used for numbered workspace switching (supports `{ID}` and `{MONITOR}` placeholders); when empty, Hyprspace switches workspaces directly
 - `plugin:overview:workspaceCount` when `plugin:overview:hymonadMode` is enabled, show a fixed range of numbered workspaces from 1..N
 - `plugin:overview:hymonadMode` enable shared/global workspace overview behavior (fixed 1..`workspaceCount` range and command-based switching without creating local workspaces)
+- `plugin:overview:panelScrollAxis` which scroll axis pans the overview panel (`0` = horizontal, `1` = vertical, `2` = both)
 - Touchpad gesture behavior follows Hyprland workspace swipe behavior
   - `gestures:workspace_swipe_fingers`
   - `gestures:workspace_swipe_cancel_ratio`
